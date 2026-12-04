@@ -58,10 +58,18 @@ export class Cotizador extends Agent<Env, AgentState> {
 
     // Cotización directa (formulario web)
     if (req.method === "POST" && url.pathname === "/cotizar") {
+      const secret = req.headers.get("X-Secret") ?? "";
+      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
+        return new Response("Unauthorized", { status: 403 });
+      }
       return this.cotizar(req);
     }
 
     if (req.method === "GET" && url.pathname === "/leads") {
+      const secret = req.headers.get("X-Secret") ?? "";
+      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
+        return new Response("Unauthorized", { status: 403 });
+      }
       return Response.json({
         total: this.state.totalCotizaciones,
         recientes: this.state.leads.slice(0, 15),

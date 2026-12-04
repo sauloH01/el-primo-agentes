@@ -923,7 +923,7 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     const closerRes = await svcFetch(
       env.CLOSER_SVC, env.CLOSER_URL,
       `/estado/${encodeURIComponent(phoneClean)}`,
-      { signal: AbortSignal.timeout(5000) }
+      { headers: { "X-Secret": env.CLOSER_SECRET ?? "" }, signal: AbortSignal.timeout(5000) }
     ).catch(() => null);
     if (!closerRes || !closerRes.ok) return json({ error: "closer_unavailable" }, 502);
     return json(await closerRes.json());

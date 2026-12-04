@@ -54,6 +54,8 @@ export default {
     if (req.method === "POST" && url.pathname === "/admin/editar-toques") return handleAdminEditarToques(req, env);
 
     if (req.method === "GET" && url.pathname.startsWith("/estado/")) {
+      const secret = req.headers.get("X-Secret") ?? "";
+      if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
       const phone = url.pathname.replace("/estado/", "");
       const conv = await getAgentByName(env.Conversation, limpiarPhone(phone));
       return conv.fetch(new Request("https://do/state"));
@@ -67,11 +69,11 @@ async function handleMessage(req: Request, env: Env): Promise<Response> {
   const clonedReq = req.clone();
   const params = await parsearFormData(clonedReq);
 
+  // La firma de Twilio es obligatoria: sin ella cualquiera podía hacerse pasar por un cliente.
   const signature = req.headers.get("X-Twilio-Signature") ?? "";
-  if (signature) {
-    const valid = await validarFirma(env.TWILIO_AUTH_TOKEN, signature, new URL(req.url).toString(), params);
-    if (!valid) return new Response("Unauthorized", { status: 403 });
-  }
+  if (!signature) return new Response("Unauthorized", { status: 403 });
+  const valid = await validarFirma(env.TWILIO_AUTH_TOKEN, signature, new URL(req.url).toString(), params);
+  if (!valid) return new Response("Unauthorized", { status: 403 });
 
   const from = params["From"] ?? "";
   let body = params["Body"] ?? "";
