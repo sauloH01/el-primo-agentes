@@ -45,10 +45,18 @@ export class Render extends Agent<Env, AgentState> {
     }
 
     if (req.method === "POST" && url.pathname === "/render") {
+      const secret = req.headers.get("X-Secret") ?? "";
+      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
+        return new Response("Unauthorized", { status: 403 });
+      }
       return this.generar(req);
     }
 
     if (req.method === "GET" && url.pathname === "/historial") {
+      const secret = req.headers.get("X-Secret") ?? "";
+      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
+        return new Response("Unauthorized", { status: 403 });
+      }
       return Response.json({ total: this.state.total, recientes: this.state.registros.slice(0, 15) });
     }
 
