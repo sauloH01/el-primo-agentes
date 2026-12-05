@@ -2,7 +2,7 @@
 #
 # Uso (desde la raíz del repo el-primo-agentes):
 #   .\deploy-all.ps1                         # despliega los 5 Workers
-#   .\deploy-all.ps1 el-primo-closer         # solo los indicados
+#   .\deploy-all.ps1 el-primo-closer el-primo-render   # solo los indicados (uno o varios, separados por espacio)
 #
 # Qué hace, en orden, y se detiene ante el primer problema:
 #   1. Comprueba que el repo esté limpio y al día con origin/main
@@ -13,7 +13,7 @@
 #      Si falla, VUELVE ATRÁS solo los Workers desplegados en esta corrida.
 #
 # No hace commits ni push: eso se hace a mano y con revisión.
-param([string[]]$Workers)
+param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Workers)
 
 $ErrorActionPreference = "Stop"
 $Raiz = $PSScriptRoot
