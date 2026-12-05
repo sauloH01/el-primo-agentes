@@ -17,7 +17,7 @@ param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Workers)
 
 $ErrorActionPreference = "Stop"
 $Raiz = $PSScriptRoot
-$Todos = @("el-primo-agente", "el-primo-closer", "el-primo-cotizador", "el-primo-render", "elprimo-lead-worker")
+$Todos = @("el-primo-agente", "el-primo-closer", "el-primo-cotizador", "el-primo-render")
 if (-not $Workers -or $Workers.Count -eq 0) { $Workers = $Todos }
 foreach ($w in $Workers) { if ($Todos -notcontains $w) { throw "Worker desconocido: $w" } }
 

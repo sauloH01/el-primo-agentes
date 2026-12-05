@@ -68,9 +68,6 @@ const WORKERS = {
     { ruta: "/preview", metodo: "POST", tipo: X },
     { ruta: "/prompt-preview", metodo: "POST", tipo: X },
   ],
-  "elprimo-lead-worker": [
-    { ruta: "/lead", metodo: "POST", tipo: O, motivo: "formulario de la web: crea un lead" },
-  ],
 };
 
 let fallos = 0;
