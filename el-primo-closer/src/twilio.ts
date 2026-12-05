@@ -1,3 +1,4 @@
+import { secretoCoincide } from "./auth";
 /**
  * twilio.ts — Helpers para la API de Twilio (WhatsApp).
  */
@@ -20,6 +21,9 @@ export async function validarFirma(
   url: string,
   params: Record<string, string>
 ): Promise<boolean> {
+  // Falla cerrado: sin token configurado no se acepta ninguna firma
+  // (antes se firmaba con la clave literal "undefined", que cualquiera puede reproducir).
+  if (!authToken || !signature) return false;
   const sortedKeys = Object.keys(params).sort();
   let str = url;
   for (const key of sortedKeys) str += key + (params[key] ?? "");
@@ -33,7 +37,7 @@ export async function validarFirma(
   );
   const sigBytes = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(str));
   const expected = btoa(String.fromCharCode(...new Uint8Array(sigBytes)));
-  return expected === signature;
+  return secretoCoincide(signature, expected);
 }
 
 /** Envía un mensaje de WhatsApp proactivo (outbound) al lead. */

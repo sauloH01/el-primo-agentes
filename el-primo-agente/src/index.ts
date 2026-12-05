@@ -17,6 +17,7 @@ import { HubSpotClient, leadToContactProps, leadToDealProps } from "./services/h
 import { processMedia, extractLocation } from "./services/transcription";
 import { generateQuoteMessage, buildFallbackQuote } from "./services/cotizacion";
 import { califica, consolida, poda } from "./services/curator";
+import { secretoCoincide } from "./auth";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -222,7 +223,18 @@ async function handleWhatsAppWebhook(
   env: Env,
   ctx: ExecutionContext
 ): Promise<Response> {
-  const form = await request.formData();
+  const skipFirma = (env as any).SKIP_TWILIO_VALIDATION === "1";
+  // Sin firma no hay nada que validar: se rechaza antes de leer el cuerpo.
+  if (!skipFirma && !request.headers.get("X-Twilio-Signature")) {
+    return new Response("Firma inválida", { status: 403 });
+  }
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    // Cuerpo vacío o malformado: es un error del cliente, no un 500 del servidor.
+    return new Response("Cuerpo inválido", { status: 400 });
+  }
   const params: Record<string, string> = {};
   for (const [k, v] of form.entries()) params[k] = v.toString();
 
@@ -537,7 +549,7 @@ function buildCotizadorPayload(lead: { name: string | null; phone: string; city:
 async function handleAdmin(request: Request, env: Env, url: URL): Promise<Response> {
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (!env.ADMIN_API_TOKEN || token !== env.ADMIN_API_TOKEN) {
+  if (!(await secretoCoincide(token, env.ADMIN_API_TOKEN))) {
     return json({ error: "unauthorized" }, 401);
   }
 
@@ -965,7 +977,7 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
 /* ------------------------------------------------------------------ */
 async function handleCloserEvent(request: Request, env: Env): Promise<Response> {
   const secret = request.headers.get("X-Secret") ?? "";
-  if (!env.CLOSER_SECRET || secret !== env.CLOSER_SECRET) {
+  if (!(await secretoCoincide(secret, env.CLOSER_SECRET))) {
     return json({ error: "unauthorized" }, 401);
   }
 

@@ -12,6 +12,7 @@ import { getAgentByName } from "agents";
 import { Conversation } from "./conversation";
 import { parsearFormData, validarFirma, descargarMediaTwilio, twiml, twimlVacio } from "./twilio";
 import { transcribirAudio } from "./transcribe";
+import { exigirSecreto } from "./auth";
 
 export type Env = {
   Conversation: DurableObjectNamespace<Conversation>;
@@ -39,8 +40,8 @@ export default {
     if (req.method === "POST" && url.pathname.startsWith("/admin/message")) return handleAdmin(req, env);
 
     if (req.method === "POST" && url.pathname === "/admin/reset") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+      const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+      if (noAut) return noAut;
       const { phone } = await req.json<{ phone: string }>();
       if (!phone) return Response.json({ ok: false }, { status: 400 });
       const conv = await getAgentByName(env.Conversation, limpiarPhone(phone));
@@ -54,8 +55,8 @@ export default {
     if (req.method === "POST" && url.pathname === "/admin/editar-toques") return handleAdminEditarToques(req, env);
 
     if (req.method === "GET" && url.pathname.startsWith("/estado/")) {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+      const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+      if (noAut) return noAut;
       const phone = url.pathname.replace("/estado/", "");
       const conv = await getAgentByName(env.Conversation, limpiarPhone(phone));
       return conv.fetch(new Request("https://do/state"));
@@ -114,8 +115,8 @@ async function handleMessage(req: Request, env: Env): Promise<Response> {
 }
 
 async function handleNotificar(req: Request, env: Env): Promise<Response> {
-  const secret = req.headers.get("X-Secret") ?? "";
-  if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+  const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+  if (noAut) return noAut;
 
   const data = await req.json<{ phone: string; nombre: string }>();
   if (!data.phone) return Response.json({ ok: false, error: "phone requerido" }, { status: 400 });
@@ -132,8 +133,8 @@ async function handleNotificar(req: Request, env: Env): Promise<Response> {
 }
 
 async function handleAdmin(req: Request, env: Env): Promise<Response> {
-  const secret = req.headers.get("X-Secret") ?? "";
-  if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+  const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+  if (noAut) return noAut;
 
   const { phone, instruccion } = await req.json<{ phone: string; instruccion: string }>();
   if (!phone || !instruccion) return Response.json({ ok: false }, { status: 400 });
@@ -150,8 +151,8 @@ async function handleAdmin(req: Request, env: Env): Promise<Response> {
 }
 
 async function handleAdminAccion(req: Request, env: Env, accion: string): Promise<Response> {
-  const secret = req.headers.get("X-Secret") ?? "";
-  if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+  const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+  if (noAut) return noAut;
   const body = await req.json<{ phone: string }>().catch(() => ({ phone: "" }));
   if (!body.phone) return Response.json({ ok: false, error: "phone requerido" }, { status: 400 });
   const conv = await getAgentByName(env.Conversation, limpiarPhone(body.phone));
@@ -159,8 +160,8 @@ async function handleAdminAccion(req: Request, env: Env, accion: string): Promis
 }
 
 async function handleAdminEditarToques(req: Request, env: Env): Promise<Response> {
-  const secret = req.headers.get("X-Secret") ?? "";
-  if (secret !== env.CLOSER_SECRET) return new Response("Unauthorized", { status: 403 });
+  const noAut = await exigirSecreto(req, env.CLOSER_SECRET);
+  if (noAut) return noAut;
   const body = await req.json<{ phone: string; toques: string[] }>().catch(() => ({ phone: "", toques: [] }));
   if (!body.phone) return Response.json({ ok: false, error: "phone requerido" }, { status: 400 });
   const conv = await getAgentByName(env.Conversation, limpiarPhone(body.phone));

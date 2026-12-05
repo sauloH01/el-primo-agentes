@@ -21,6 +21,7 @@ import { generarContenido, construirHtml } from "./quote";
 import { generarDocx } from "./docx-quote";
 import { enviarCorreo } from "./email";
 import type { Lead, Env } from "./types";
+import { exigirSecreto } from "./auth";
 
 type AgentState = {
   totalCotizaciones: number;
@@ -49,27 +50,21 @@ export class Cotizador extends Agent<Env, AgentState> {
 
     // El calificador notifica un lead listo para cotizar (protegido con secret)
     if (req.method === "POST" && url.pathname === "/notificar") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.COTIZADOR_SECRET);
+      if (noAut) return noAut;
       return this.cotizar(req);
     }
 
     // Cotización directa (formulario web)
     if (req.method === "POST" && url.pathname === "/cotizar") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.COTIZADOR_SECRET);
+      if (noAut) return noAut;
       return this.cotizar(req);
     }
 
     if (req.method === "GET" && url.pathname === "/leads") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.COTIZADOR_SECRET);
+      if (noAut) return noAut;
       return Response.json({
         total: this.state.totalCotizaciones,
         recientes: this.state.leads.slice(0, 15),
@@ -78,19 +73,15 @@ export class Cotizador extends Agent<Env, AgentState> {
 
     // POST /preview  — precio + prosa SIN enviar correo (para el panel)
     if (req.method === "POST" && url.pathname === "/preview") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.COTIZADOR_SECRET);
+      if (noAut) return noAut;
       return this.preview(req);
     }
 
     // POST /docx  — genera DOCX con prosa ya editada por Audenar
     if (req.method === "POST" && url.pathname === "/docx") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.COTIZADOR_SECRET && secret !== this.env.COTIZADOR_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.COTIZADOR_SECRET);
+      if (noAut) return noAut;
       return this.docxEndpoint(req);
     }
 

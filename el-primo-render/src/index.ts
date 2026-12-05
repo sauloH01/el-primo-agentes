@@ -18,6 +18,7 @@ import { generarRender } from "./render";
 import { generarPlanoSVG } from "./plano";
 import { enviarRenderEmail } from "./email";
 import type { RenderRequest, Env } from "./types";
+import { exigirSecreto } from "./auth";
 
 type AgentState = {
   total: number;
@@ -37,44 +38,34 @@ export class Render extends Agent<Env, AgentState> {
     }
 
     if (req.method === "POST" && url.pathname === "/generar") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.RENDER_SECRET);
+      if (noAut) return noAut;
       return this.generar(req);
     }
 
     if (req.method === "POST" && url.pathname === "/render") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.RENDER_SECRET);
+      if (noAut) return noAut;
       return this.generar(req);
     }
 
     if (req.method === "GET" && url.pathname === "/historial") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.RENDER_SECRET);
+      if (noAut) return noAut;
       return Response.json({ total: this.state.total, recientes: this.state.registros.slice(0, 15) });
     }
 
     // POST /preview — genera render+plano y los DEVUELVE como JSON (sin correo ni historial)
     if (req.method === "POST" && url.pathname === "/preview") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.RENDER_SECRET);
+      if (noAut) return noAut;
       return this.preview(req);
     }
 
     // POST /prompt-preview — devuelve solo el prompt de gpt-image-1 SIN generar imagen (gratis)
     if (req.method === "POST" && url.pathname === "/prompt-preview") {
-      const secret = req.headers.get("X-Secret") ?? "";
-      if (this.env.RENDER_SECRET && secret !== this.env.RENDER_SECRET) {
-        return new Response("Unauthorized", { status: 403 });
-      }
+      const noAut = await exigirSecreto(req, this.env.RENDER_SECRET);
+      if (noAut) return noAut;
       try {
         const r = (await req.json()) as RenderRequest;
         if (!r?.nombre || !r?.tipoMueble) {
