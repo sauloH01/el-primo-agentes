@@ -1,0 +1,16 @@
+ALTER TABLE leads ADD COLUMN visitor_id TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_source TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_medium TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_campaign TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_referrer TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_landing_path TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_gclid TEXT;
+ALTER TABLE leads ADD COLUMN first_touch_fbclid TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_source TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_medium TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_campaign TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_referrer TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_landing_path TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_gclid TEXT;
+ALTER TABLE leads ADD COLUMN last_touch_fbclid TEXT;
+CREATE INDEX IF NOT EXISTS idx_leads_visitor ON leads(visitor_id);

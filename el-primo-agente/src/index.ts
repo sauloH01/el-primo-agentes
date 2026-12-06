@@ -27,6 +27,7 @@ import {
 } from "./seguridad";
 import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
 import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
+import { extraerAtribucion, guardarAtribucion } from "./atribucion";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -231,6 +232,8 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
     const previas = existing?.notas?.trim();
     await db.addNote(leadId, previas ? `${previas}\n\n${landingNote}` : landingNote);
   }
+
+  await guardarAtribucion(env.DB, leadId, extraerAtribucion(body));
 
   await db.logEvent("landing_form", leadId, {
     nombre:        body.nombre,
