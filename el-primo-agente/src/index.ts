@@ -26,6 +26,7 @@ import {
   registrarMensajeTwilio,
 } from "./seguridad";
 import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
+import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -57,6 +58,10 @@ export default {
         const conCors = new Response(res.body, res);
         Object.entries(cabecerasCors(origen)).forEach(([k, v]) => conCors.headers.set(k, v));
         return conCors;
+      }
+      if (pathname === "/e") {
+        if (request.method === "OPTIONS") return preflightEvento(request);
+        if (request.method === "POST") return await manejarEvento(request, env);
       }
       if (request.method === "POST" && pathname === "/api/closer-event") {
         return await handleCloserEvent(request, env);
@@ -100,6 +105,13 @@ export default {
           console.log("[Cron/Webhook] MessageSid purgados:", n);
         } catch (err) {
           console.error("[Cron/Webhook] error purgando webhook_procesados:", err);
+        }
+        // Retención de web_events: 13 meses (sin cron nuevo: mismo ciclo de 4 h).
+        try {
+          const n = await purgarEventosViejos(env.DB);
+          console.log("[Cron/Eventos] web_events purgados:", n);
+        } catch (err) {
+          console.error("[Cron/Eventos] error purgando web_events:", err);
         }
         // Retención R2: borrar artefactos de borradores no enviados >30 días
         if (env.ARTIFACTS) {
