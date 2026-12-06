@@ -29,6 +29,7 @@ import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "
 import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
 import { extraerAtribucion, guardarAtribucion } from "./atribucion";
 import { agendarSeguimiento, cambiarEtapa, etapaTrasAgente, marcarContactado } from "./ventas";
+import { enviarConversionDeLead } from "./conversiones";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -72,7 +73,7 @@ export default {
         if (request.method === "OPTIONS") {
           return new Response(null, { status: 204, headers: CORS_HEADERS });
         }
-        const adminRes = await handleAdmin(request, env, url);
+        const adminRes = await handleAdmin(request, env, url, ctx);
         await auditarAdmin(request, env, url, adminRes.status);
         const res = new Response(adminRes.body, adminRes);
         Object.entries(CORS_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
@@ -429,6 +430,7 @@ async function procesarMensajeWhatsApp(
     const yaEstaba = lead.stage === "calificado" || lead.stage === "cotizado";
     if (!yaEstaba) {
       ctx.waitUntil(notificarCotizador(env, lead, from, result));
+      ctx.waitUntil(enviarConversionDeLead(env, env.DB, lead.id, "calificado"));
     }
   }
   ctx.waitUntil(mirrorToHubSpot(env, db, lead.id));
@@ -624,7 +626,7 @@ function buildCotizadorPayload(lead: { name: string | null; phone: string; city:
 /* ------------------------------------------------------------------ */
 /*  API ADMIN (dashboard)                                              */
 /* ------------------------------------------------------------------ */
-async function handleAdmin(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleAdmin(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!(await secretoCoincide(token, env.ADMIN_API_TOKEN))) {
@@ -692,6 +694,9 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     const cuerpo = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const r = await cambiarEtapa(env.DB, sub[1], cuerpo && typeof cuerpo === "object" ? cuerpo : {});
     if (!r.ok) return json({ error: r.error }, r.status);
+    if (r.etapa === "calificado" || r.etapa === "ganado") {
+      ctx.waitUntil(enviarConversionDeLead(env, env.DB, sub[1], r.etapa));
+    }
     return json({ ok: true, etapa: r.etapa });
   }
 
