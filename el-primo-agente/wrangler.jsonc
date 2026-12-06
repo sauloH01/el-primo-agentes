@@ -35,7 +35,8 @@
     {
       "binding": "DB",
       "database_name": "elprimo-crm",
-      "database_id": "7b67cd56-11ec-4262-839c-9f6bd9e25aef"
+      "database_id": "7b67cd56-11ec-4262-839c-9f6bd9e25aef",
+      "migrations_dir": "migrations"
     }
   ],
 
