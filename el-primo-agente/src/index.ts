@@ -18,6 +18,13 @@ import { processMedia, extractLocation } from "./services/transcription";
 import { generateQuoteMessage, buildFallbackQuote } from "./services/cotizacion";
 import { califica, consolida, poda } from "./services/curator";
 import { secretoCoincide } from "./auth";
+import {
+  cabecerasCors,
+  olvidarMensajeTwilio,
+  origenPermitido,
+  purgarWebhooksViejos,
+  registrarMensajeTwilio,
+} from "./seguridad";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -37,11 +44,18 @@ export default {
       if (request.method === "POST" && pathname === "/whatsapp/webhook") {
         return await handleWhatsAppWebhook(request, env, ctx);
       }
-      if (request.method === "OPTIONS" && pathname === "/landing-lead") {
-        return new Response(null, { status: 204, headers: CORS_HEADERS });
-      }
-      if (request.method === "POST" && pathname === "/landing-lead") {
-        return await handleLandingLead(request, env);
+      if ((request.method === "OPTIONS" || request.method === "POST") && pathname === "/landing-lead") {
+        // CORS por lista: con Origin ajeno → 403; sin Origin (clientes no navegador) se acepta.
+        const origen = request.headers.get("Origin");
+        if (origen && !origenPermitido(origen)) return json({ error: "origen_no_permitido" }, 403);
+        const res =
+          request.method === "OPTIONS"
+            ? new Response(null, { status: 204 })
+            : await handleLandingLead(request, env);
+        if (!origen) return res;
+        const conCors = new Response(res.body, res);
+        Object.entries(cabecerasCors(origen)).forEach(([k, v]) => conCors.headers.set(k, v));
+        return conCors;
       }
       if (request.method === "POST" && pathname === "/api/closer-event") {
         return await handleCloserEvent(request, env);
@@ -77,6 +91,13 @@ export default {
           console.log("[Cron/Curador] poda:", r3);
         } catch (err) {
           console.error("[Cron/Curador] error en ciclo de curación:", err);
+        }
+        // Idempotencia del webhook: el libro de MessageSid se purga a 30 días.
+        try {
+          const n = await purgarWebhooksViejos(env.DB);
+          console.log("[Cron/Webhook] MessageSid purgados:", n);
+        } catch (err) {
+          console.error("[Cron/Webhook] error purgando webhook_procesados:", err);
         }
         // Retención R2: borrar artefactos de borradores no enviados >30 días
         if (env.ARTIFACTS) {
@@ -254,6 +275,24 @@ async function handleWhatsAppWebhook(
     }
   }
 
+  // Idempotencia: Twilio reintenta el mismo MessageSid; solo se procesa una vez.
+  const sid = (params["MessageSid"] ?? "").trim();
+  if (sid && !(await registrarMensajeTwilio(env.DB, sid))) return twiml();
+
+  try {
+    return await procesarMensajeWhatsApp(params, env, ctx);
+  } catch (e) {
+    // Un error libera el MessageSid para que el reintento de Twilio sí se procese.
+    if (sid) await olvidarMensajeTwilio(env.DB, sid);
+    throw e;
+  }
+}
+
+async function procesarMensajeWhatsApp(
+  params: Record<string, string>,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
   const from = normalizePhone(params["From"] ?? "");
   const profileName = params["ProfileName"]?.trim();
   if (!from) return twiml();
@@ -1050,10 +1089,11 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+// Las cabeceras CORS por origen las pone el despachador (cabecerasCors); aquí nunca "*".
 function jsonCors(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
