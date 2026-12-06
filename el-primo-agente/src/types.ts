@@ -1,6 +1,6 @@
 // src/types.ts — tipos compartidos del Worker
 
-export type Stage = "nuevo" | "en_proceso" | "calificado" | "cotizado" | "rechazado";
+export type Stage = "nuevo" | "en_proceso" | "calificado" | "cotizado" | "rechazado" | "ganado" | "perdido";
 export type Qualification = "en_proceso" | "calificado";
 export type Direction = "in" | "out";
 export type MediaType = "audio" | "image" | "video" | "document" | "location";

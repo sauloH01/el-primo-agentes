@@ -28,6 +28,7 @@ import {
 import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
 import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
 import { extraerAtribucion, guardarAtribucion } from "./atribucion";
+import { agendarSeguimiento, cambiarEtapa, etapaTrasAgente, marcarContactado } from "./ventas";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -394,7 +395,7 @@ async function procesarMensajeWhatsApp(
   // 8) Actualizar el lead
   const cf = result.capturedFields ?? {};
   await db.updateLead(lead.id, {
-    stage: result.nextStage,
+    stage: etapaTrasAgente(lead.stage, result.nextStage),
     qualification: result.isQualified ? "calificado" : "en_proceso",
     tiers: result.tiers,
     name: cf.name ?? undefined,
@@ -684,6 +685,29 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     });
     await db.logEvent("stage_change", sub[1], { stage });
     return json({ ok: true });
+  }
+
+  // PATCH /api/admin/leads/:id/etapa  body: { etapa, montoCop?, fechaEntrega?, motivo?, motivoTexto? }
+  if (request.method === "PATCH" && sub[0] === "leads" && sub[1] && sub[2] === "etapa" && sub.length === 3) {
+    const cuerpo = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const r = await cambiarEtapa(env.DB, sub[1], cuerpo && typeof cuerpo === "object" ? cuerpo : {});
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ ok: true, etapa: r.etapa });
+  }
+
+  // POST /api/admin/leads/:id/contactado
+  if (request.method === "POST" && sub[0] === "leads" && sub[1] && sub[2] === "contactado" && sub.length === 3) {
+    const r = await marcarContactado(env.DB, sub[1]);
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ ok: true });
+  }
+
+  // POST /api/admin/leads/:id/seguimiento  body: { fecha: "YYYY-MM-DD" }
+  if (request.method === "POST" && sub[0] === "leads" && sub[1] && sub[2] === "seguimiento" && sub.length === 3) {
+    const { fecha } = (await request.json().catch(() => ({}))) as { fecha?: unknown };
+    const r = await agendarSeguimiento(env.DB, sub[1], fecha);
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ ok: true, proximoSeguimiento: r.proximoSeguimiento });
   }
 
   // POST /api/admin/leads/:id/reply   body: { body }
