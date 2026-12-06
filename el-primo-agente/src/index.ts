@@ -30,6 +30,7 @@ import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
 import { extraerAtribucion, guardarAtribucion } from "./atribucion";
 import { agendarSeguimiento, cambiarEtapa, etapaTrasAgente, marcarContactado } from "./ventas";
 import { enviarConversionDeLead } from "./conversiones";
+import { DIAS_EXPORTACION, DIAS_MARKETING, diasDe, exportarEventosCsv, exportarLeadsCsv, leerHoy, leerMarketing } from "./lecturas";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -640,6 +641,33 @@ async function handleAdmin(request: Request, env: Env, url: URL, ctx: ExecutionC
   // GET /api/admin/closer-alerts — leads con alertas de cierre/transferir/frío
   if (request.method === "GET" && sub[0] === "actividad" && sub.length === 1) {
     return json({ actividad: await leerActividad(env.DB, limiteActividad(url.searchParams.get("limite"))) });
+  }
+
+  // GET /api/admin/hoy — nuevos, sin responder > 2 h, seguimientos vencidos
+  if (request.method === "GET" && sub[0] === "hoy" && sub.length === 1) {
+    return json(await leerHoy(env.DB));
+  }
+
+  // GET /api/admin/marketing?dias=7|30|90
+  if (request.method === "GET" && sub[0] === "marketing" && sub.length === 1) {
+    const dias = diasDe(url.searchParams.get("dias"), DIAS_MARKETING, 30);
+    if (dias === null) return json({ error: "dias_invalido" }, 400);
+    return json(await leerMarketing(env.DB, dias));
+  }
+
+  // GET /api/admin/export/leads.csv | eventos.csv ?dias=7|30|90|365
+  if (request.method === "GET" && sub[0] === "export" && sub.length === 2 && (sub[1] === "leads.csv" || sub[1] === "eventos.csv")) {
+    const dias = diasDe(url.searchParams.get("dias"), DIAS_EXPORTACION, 90);
+    if (dias === null) return json({ error: "dias_invalido" }, 400);
+    const csv = sub[1] === "leads.csv" ? await exportarLeadsCsv(env.DB, dias) : await exportarEventosCsv(env.DB, dias);
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${sub[1]}"`,
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   if (request.method === "GET" && sub[0] === "closer-alerts") {
