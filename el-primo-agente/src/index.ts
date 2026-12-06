@@ -25,6 +25,7 @@ import {
   purgarWebhooksViejos,
   registrarMensajeTwilio,
 } from "./seguridad";
+import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -65,6 +66,7 @@ export default {
           return new Response(null, { status: 204, headers: CORS_HEADERS });
         }
         const adminRes = await handleAdmin(request, env, url);
+        await auditarAdmin(request, env, url, adminRes.status);
         const res = new Response(adminRes.body, adminRes);
         Object.entries(CORS_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
         return res;
@@ -234,6 +236,27 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
   });
 
   return jsonCors({ ok: true, leadId }, 200);
+}
+
+/* ------------------------------------------------------------------ */
+/*  AUDITORÍA del panel: toda escritura 2xx sobre un lead              */
+/* ------------------------------------------------------------------ */
+async function auditarAdmin(request: Request, env: Env, url: URL, status: number): Promise<void> {
+  if (!["POST", "PUT", "PATCH"].includes(request.method)) return;
+  if (status < 200 || status >= 300) return;
+  const m = url.pathname.replace(/\/+$/, "").match(/^\/api\/admin\/leads\/([^/]+)\/(.+)$/);
+  if (!m) return;
+  try {
+    await registrarAuditoria(env.DB, {
+      actor: actorDesde(request.headers.get("X-Actor")),
+      accion: `${request.method} ${m[2]}`,
+      leadId: decodeURIComponent(m[1]),
+      detalle: { ruta: url.pathname, status },
+    });
+  } catch (err) {
+    // La auditoría nunca rompe la acción ya hecha.
+    console.error("[Auditoría] no se pudo registrar:", err);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -597,6 +620,10 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
   const sub = parts.slice(2); // ["leads","<id>","accion"] etc.
 
   // GET /api/admin/closer-alerts — leads con alertas de cierre/transferir/frío
+  if (request.method === "GET" && sub[0] === "actividad" && sub.length === 1) {
+    return json({ actividad: await leerActividad(env.DB, limiteActividad(url.searchParams.get("limite"))) });
+  }
+
   if (request.method === "GET" && sub[0] === "closer-alerts") {
     return json({ alerts: await db.getCloserAlerts() });
   }
