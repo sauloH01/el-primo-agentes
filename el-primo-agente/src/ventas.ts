@@ -107,7 +107,12 @@ export async function agendarSeguimiento(
   return { ok: true, status: 200, proximoSeguimiento: valor };
 }
 
-/** El agente de WhatsApp nunca reabre un lead que el panel cerró como ganado o perdido. */
+/** Ganado y perdido solo los pone (y los quita) el panel. */
+export function cerradoEnPanel(etapa: Stage): boolean {
+  return etapa === "ganado" || etapa === "perdido";
+}
+
+/** El agente de WhatsApp, el closer y el envío de cotización nunca reabren un lead que el panel cerró. */
 export function etapaTrasAgente(actual: Stage, propuesta: Stage): Stage {
-  return actual === "ganado" || actual === "perdido" ? actual : propuesta;
+  return cerradoEnPanel(actual) ? actual : propuesta;
 }

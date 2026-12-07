@@ -122,3 +122,32 @@ describe("compatibilidad", () => {
     }
   });
 });
+
+describe("un lead cerrado en el panel no se reabre", () => {
+  it("el aviso de cierre del closer deja ganado y perdido como están", async () => {
+    for (const [id, telefono, etapa] of [
+      ["lead-cerrado-closer-1", "+573000001501", "ganado"],
+      ["lead-cerrado-closer-2", "+573000001502", "perdido"],
+    ] as const) {
+      await env.DB.prepare("INSERT OR IGNORE INTO leads (id, phone, name, stage) VALUES (?, ?, ?, ?)").bind(id, telefono, "Cerrado", etapa).run();
+      const res = await exports.default.fetch("https://agente.prueba/api/closer-event", {
+        method: "POST",
+        headers: { "X-Secret": "secreto-prueba-closer", "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: telefono, tipo: "cierre" }),
+      });
+      expect(res.status).toBe(200);
+      expect((await lead(id)).stage).toBe(etapa);
+    }
+  });
+
+  it("el aviso de cierre sí pasa a cotizado un lead abierto", async () => {
+    await env.DB.prepare("INSERT OR IGNORE INTO leads (id, phone, name, stage) VALUES (?, ?, ?, 'calificado')").bind("lead-abierto-closer", "+573000001503", "Abierto").run();
+    const res = await exports.default.fetch("https://agente.prueba/api/closer-event", {
+      method: "POST",
+      headers: { "X-Secret": "secreto-prueba-closer", "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: "+573000001503", tipo: "cierre" }),
+    });
+    expect(res.status).toBe(200);
+    expect((await lead("lead-abierto-closer")).stage).toBe("cotizado");
+  });
+});

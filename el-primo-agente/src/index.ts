@@ -28,7 +28,7 @@ import {
 import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
 import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
 import { extraerAtribucion, guardarAtribucion } from "./atribucion";
-import { agendarSeguimiento, cambiarEtapa, etapaTrasAgente, marcarContactado } from "./ventas";
+import { agendarSeguimiento, cambiarEtapa, cerradoEnPanel, etapaTrasAgente, marcarContactado } from "./ventas";
 import { enviarConversionDeLead } from "./conversiones";
 import { DIAS_EXPORTACION, DIAS_MARKETING, diasDe, exportarEventosCsv, exportarLeadsCsv, leerHoy, leerMarketing } from "./lecturas";
 
@@ -1058,7 +1058,7 @@ async function handleAdmin(request: Request, env: Env, url: URL, ctx: ExecutionC
     const whatsapp = new WhatsAppClient(env);
     await whatsapp.sendMessage(lead.phone, quoteText);
     await db.appendMessage(lead.id, "out", quoteText);
-    await db.updateLead(sub[1], { stage: "cotizado", qualification: "calificado" });
+    if (!cerradoEnPanel(lead.stage)) await db.updateLead(sub[1], { stage: "cotizado", qualification: "calificado" });
     await db.logEvent("cotizacion_sent", lead.id, { preview: quoteText.substring(0, 100) });
 
     return json({ ok: true, preview: quoteText.substring(0, 200) });
@@ -1145,7 +1145,7 @@ async function handleCloserEvent(request: Request, env: Env): Promise<Response> 
     paused: body.paused ?? false,
   });
 
-  if (body.tipo === "cierre" && lead.stage !== "cotizado") {
+  if (body.tipo === "cierre" && lead.stage !== "cotizado" && !cerradoEnPanel(lead.stage)) {
     await db.updateLead(lead.id, { stage: "cotizado", qualification: "calificado" });
   }
 
