@@ -47,6 +47,13 @@ export async function manejarEvento(request: Request, env: Env): Promise<Respons
   if (!origenPermitido(origen)) return error("origen_no_permitido", 403);
   const cors = cabecerasCors(origen as string);
 
+  // Origin se puede falsificar fuera del navegador: el límite por IP es la defensa real contra inundar la D1.
+  if (env.LIMITE_EVENTOS) {
+    const ip = request.headers.get("CF-Connecting-IP") ?? "sin-ip";
+    const { success } = await env.LIMITE_EVENTOS.limit({ key: ip });
+    if (!success) return error("demasiadas_peticiones", 429, cors);
+  }
+
   const crudo = await request.arrayBuffer();
   if (crudo.byteLength > MAX_CUERPO) return error("demasiado_grande", 413, cors);
 

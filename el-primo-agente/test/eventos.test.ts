@@ -100,3 +100,26 @@ describe("purgarEventosViejos", () => {
     expect(await contar("sesion-nueva-0001")).toBe(1);
   });
 });
+
+describe("POST /e: límite por IP", () => {
+  it("con Origin propio pero más de 120 eventos por minuto desde la misma IP responde 429", async () => {
+    const ip = "203.0.113.47";
+    const enviar = (n: number) =>
+      exports.default.fetch("https://agente.prueba/e", {
+        method: "POST",
+        headers: { "Content-Type": "text/plain", Origin: PROPIO, "CF-Connecting-IP": ip },
+        body: evento(`limite-ip-${n}`),
+      });
+    const estados: number[] = [];
+    for (let i = 0; i < 121; i++) estados.push((await enviar(i)).status);
+    expect(estados.slice(0, 120).every((s) => s === 204)).toBe(true);
+    expect(estados[120]).toBe(429);
+    // Otra IP sigue pasando.
+    const otra = await exports.default.fetch("https://agente.prueba/e", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain", Origin: PROPIO, "CF-Connecting-IP": "203.0.113.48" },
+      body: evento("limite-ip-otra"),
+    });
+    expect(otra.status).toBe(204);
+  });
+});

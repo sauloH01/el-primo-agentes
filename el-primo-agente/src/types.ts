@@ -118,6 +118,8 @@ export interface Env {
   COTIZADOR_SVC?: Fetcher;
   RENDER_SVC?: Fetcher;
   CLOSER_SVC?: Fetcher;
+  // Límite por IP de POST /e (binding "ratelimits" de wrangler.jsonc).
+  LIMITE_EVENTOS?: { limit(opciones: { key: string }): Promise<{ success: boolean }> };
 }
 
 // ─── Tipos del sistema de curación autónoma ───────────────────────────────
