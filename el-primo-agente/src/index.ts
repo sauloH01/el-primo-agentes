@@ -141,7 +141,10 @@ function mapBudgetToAmount(presupuesto: string): number {
     "$8M - $15M":   11_500_000,
     "$15M - $30M":  22_500_000,
     "Más de $30M":  35_000_000,
-    "Más de $60M":  35_000_000,
+    // Opciones actuales del formulario (landing/src/lib/serebro.ts): punto medio
+    // del rango y, para «Más de», el piso + 5M, igual que las anteriores.
+    "$30M - $60M":  45_000_000,
+    "Más de $60M":  65_000_000,
   };
   if (presupuesto in exactMap) return exactMap[presupuesto];
   if (!presupuesto) return 0;

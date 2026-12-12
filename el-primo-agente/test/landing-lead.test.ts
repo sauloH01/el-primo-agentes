@@ -124,3 +124,21 @@ describe("POST /landing-lead — atribución", () => {
     expect(lead.visitor_id).toHaveLength(256);
   });
 });
+
+describe("POST /landing-lead — presupuesto", () => {
+  // Las 4 opciones actuales del formulario (landing/src/lib/serebro.ts).
+  const casos: Array<[string, string, number]> = [
+    ["$8M - $15M", "3001120001", 11_500_000],
+    ["$15M - $30M", "3001120002", 22_500_000],
+    ["$30M - $60M", "3001120003", 45_000_000],
+    ["Más de $60M", "3001120004", 65_000_000],
+  ];
+  for (const [presupuesto, telefono, esperado] of casos) {
+    it(`«${presupuesto}» se guarda como ${esperado}`, async () => {
+      const res = await postLanding({ ...payloadBase(telefono), presupuesto });
+      expect(res.status).toBe(200);
+      const lead = await leadPorTelefono(`+57${telefono}`);
+      expect(Number(lead.budget)).toBe(esperado);
+    });
+  }
+});
