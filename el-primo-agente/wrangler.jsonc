@@ -27,7 +27,8 @@
     "COTIZADOR_URL": "https://el-primo-cotizador.saulohs16.workers.dev",
     "RENDER_URL": "https://el-primo-render.saulohs16.workers.dev",
     "PANEL_URL": "https://carpinteriaelprimo.com",
-    "CLOSER_URL": "https://el-primo-closer.saulohs16.workers.dev"
+    "CLOSER_URL": "https://el-primo-closer.saulohs16.workers.dev",
+    "CONVERSIONS_ENABLED": "false"
   },
 
   // Base de datos D1 (fuente única de verdad del CRM).
@@ -35,7 +36,8 @@
     {
       "binding": "DB",
       "database_name": "elprimo-crm",
-      "database_id": "7b67cd56-11ec-4262-839c-9f6bd9e25aef"
+      "database_id": "7b67cd56-11ec-4262-839c-9f6bd9e25aef",
+      "migrations_dir": "migrations"
     }
   ],
 
@@ -47,6 +49,16 @@
     {
       "binding": "CURATOR_KV",
       "id": "42e006a5db974f508fe6ce0141e48810"
+    }
+  ],
+
+  // Límite por IP de POST /e (eventos de la web): 120 por minuto. Sin KV (no gasta escrituras) y gratis.
+  // Protege la D1 compartida con el agente de WhatsApp de una inundación con Origin falsificado.
+  "ratelimits": [
+    {
+      "name": "LIMITE_EVENTOS",
+      "namespace_id": "4701",
+      "simple": { "limit": 120, "period": 60 }
     }
   ],
 

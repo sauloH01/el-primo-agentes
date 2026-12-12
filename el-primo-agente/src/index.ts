@@ -18,6 +18,19 @@ import { processMedia, extractLocation } from "./services/transcription";
 import { generateQuoteMessage, buildFallbackQuote } from "./services/cotizacion";
 import { califica, consolida, poda } from "./services/curator";
 import { secretoCoincide } from "./auth";
+import {
+  cabecerasCors,
+  olvidarMensajeTwilio,
+  origenPermitido,
+  purgarWebhooksViejos,
+  registrarMensajeTwilio,
+} from "./seguridad";
+import { actorDesde, leerActividad, limiteActividad, registrarAuditoria } from "./auditoria";
+import { manejarEvento, preflightEvento, purgarEventosViejos } from "./eventos";
+import { extraerAtribucion, guardarAtribucion } from "./atribucion";
+import { agendarSeguimiento, cambiarEtapa, cerradoEnPanel, etapaTrasAgente, marcarContactado } from "./ventas";
+import { enviarConversionDeLead } from "./conversiones";
+import { DIAS_EXPORTACION, DIAS_MARKETING, diasDe, exportarEventosCsv, exportarLeadsCsv, leerHoy, leerMarketing } from "./lecturas";
 
 const VALID_STAGES: Stage[] = ["nuevo", "en_proceso", "calificado", "cotizado", "rechazado"];
 
@@ -37,11 +50,22 @@ export default {
       if (request.method === "POST" && pathname === "/whatsapp/webhook") {
         return await handleWhatsAppWebhook(request, env, ctx);
       }
-      if (request.method === "OPTIONS" && pathname === "/landing-lead") {
-        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      if ((request.method === "OPTIONS" || request.method === "POST") && pathname === "/landing-lead") {
+        // CORS por lista: con Origin ajeno → 403; sin Origin (clientes no navegador) se acepta.
+        const origen = request.headers.get("Origin");
+        if (origen && !origenPermitido(origen)) return json({ error: "origen_no_permitido" }, 403);
+        const res =
+          request.method === "OPTIONS"
+            ? new Response(null, { status: 204 })
+            : await handleLandingLead(request, env);
+        if (!origen) return res;
+        const conCors = new Response(res.body, res);
+        Object.entries(cabecerasCors(origen)).forEach(([k, v]) => conCors.headers.set(k, v));
+        return conCors;
       }
-      if (request.method === "POST" && pathname === "/landing-lead") {
-        return await handleLandingLead(request, env);
+      if (pathname === "/e") {
+        if (request.method === "OPTIONS") return preflightEvento(request);
+        if (request.method === "POST") return await manejarEvento(request, env);
       }
       if (request.method === "POST" && pathname === "/api/closer-event") {
         return await handleCloserEvent(request, env);
@@ -50,7 +74,8 @@ export default {
         if (request.method === "OPTIONS") {
           return new Response(null, { status: 204, headers: CORS_HEADERS });
         }
-        const adminRes = await handleAdmin(request, env, url);
+        const adminRes = await handleAdmin(request, env, url, ctx);
+        await auditarAdmin(request, env, url, adminRes.status);
         const res = new Response(adminRes.body, adminRes);
         Object.entries(CORS_HEADERS).forEach(([k, v]) => res.headers.set(k, v));
         return res;
@@ -77,6 +102,20 @@ export default {
           console.log("[Cron/Curador] poda:", r3);
         } catch (err) {
           console.error("[Cron/Curador] error en ciclo de curación:", err);
+        }
+        // Idempotencia del webhook: el libro de MessageSid se purga a 30 días.
+        try {
+          const n = await purgarWebhooksViejos(env.DB);
+          console.log("[Cron/Webhook] MessageSid purgados:", n);
+        } catch (err) {
+          console.error("[Cron/Webhook] error purgando webhook_procesados:", err);
+        }
+        // Retención de web_events: 13 meses (sin cron nuevo: mismo ciclo de 4 h).
+        try {
+          const n = await purgarEventosViejos(env.DB);
+          console.log("[Cron/Eventos] web_events purgados:", n);
+        } catch (err) {
+          console.error("[Cron/Eventos] error purgando web_events:", err);
         }
         // Retención R2: borrar artefactos de borradores no enviados >30 días
         if (env.ARTIFACTS) {
@@ -197,6 +236,8 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
     await db.addNote(leadId, previas ? `${previas}\n\n${landingNote}` : landingNote);
   }
 
+  await guardarAtribucion(env.DB, leadId, extraerAtribucion(body));
+
   await db.logEvent("landing_form", leadId, {
     nombre:        body.nombre,
     zona:          body.zona,
@@ -213,6 +254,27 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
   });
 
   return jsonCors({ ok: true, leadId }, 200);
+}
+
+/* ------------------------------------------------------------------ */
+/*  AUDITORÍA del panel: toda escritura 2xx sobre un lead              */
+/* ------------------------------------------------------------------ */
+async function auditarAdmin(request: Request, env: Env, url: URL, status: number): Promise<void> {
+  if (!["POST", "PUT", "PATCH"].includes(request.method)) return;
+  if (status < 200 || status >= 300) return;
+  const m = url.pathname.replace(/\/+$/, "").match(/^\/api\/admin\/leads\/([^/]+)\/(.+)$/);
+  if (!m) return;
+  try {
+    await registrarAuditoria(env.DB, {
+      actor: actorDesde(request.headers.get("X-Actor")),
+      accion: `${request.method} ${m[2]}`,
+      leadId: decodeURIComponent(m[1]),
+      detalle: { ruta: url.pathname, status },
+    });
+  } catch (err) {
+    // La auditoría nunca rompe la acción ya hecha.
+    console.error("[Auditoría] no se pudo registrar:", err);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -254,6 +316,24 @@ async function handleWhatsAppWebhook(
     }
   }
 
+  // Idempotencia: Twilio reintenta el mismo MessageSid; solo se procesa una vez.
+  const sid = (params["MessageSid"] ?? "").trim();
+  if (sid && !(await registrarMensajeTwilio(env.DB, sid))) return twiml();
+
+  try {
+    return await procesarMensajeWhatsApp(params, env, ctx);
+  } catch (e) {
+    // Un error libera el MessageSid para que el reintento de Twilio sí se procese.
+    if (sid) await olvidarMensajeTwilio(env.DB, sid);
+    throw e;
+  }
+}
+
+async function procesarMensajeWhatsApp(
+  params: Record<string, string>,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
   const from = normalizePhone(params["From"] ?? "");
   const profileName = params["ProfileName"]?.trim();
   if (!from) return twiml();
@@ -317,7 +397,7 @@ async function handleWhatsAppWebhook(
   // 8) Actualizar el lead
   const cf = result.capturedFields ?? {};
   await db.updateLead(lead.id, {
-    stage: result.nextStage,
+    stage: etapaTrasAgente(lead.stage, result.nextStage),
     qualification: result.isQualified ? "calificado" : "en_proceso",
     tiers: result.tiers,
     name: cf.name ?? undefined,
@@ -351,6 +431,7 @@ async function handleWhatsAppWebhook(
     const yaEstaba = lead.stage === "calificado" || lead.stage === "cotizado";
     if (!yaEstaba) {
       ctx.waitUntil(notificarCotizador(env, lead, from, result));
+      ctx.waitUntil(enviarConversionDeLead(env, env.DB, lead.id, "calificado"));
     }
   }
   ctx.waitUntil(mirrorToHubSpot(env, db, lead.id));
@@ -546,7 +627,7 @@ function buildCotizadorPayload(lead: { name: string | null; phone: string; city:
 /* ------------------------------------------------------------------ */
 /*  API ADMIN (dashboard)                                              */
 /* ------------------------------------------------------------------ */
-async function handleAdmin(request: Request, env: Env, url: URL): Promise<Response> {
+async function handleAdmin(request: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
   const auth = request.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!(await secretoCoincide(token, env.ADMIN_API_TOKEN))) {
@@ -558,6 +639,37 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
   const sub = parts.slice(2); // ["leads","<id>","accion"] etc.
 
   // GET /api/admin/closer-alerts — leads con alertas de cierre/transferir/frío
+  if (request.method === "GET" && sub[0] === "actividad" && sub.length === 1) {
+    return json({ actividad: await leerActividad(env.DB, limiteActividad(url.searchParams.get("limite"))) });
+  }
+
+  // GET /api/admin/hoy — nuevos, sin responder > 2 h, seguimientos vencidos
+  if (request.method === "GET" && sub[0] === "hoy" && sub.length === 1) {
+    return json(await leerHoy(env.DB));
+  }
+
+  // GET /api/admin/marketing?dias=7|30|90
+  if (request.method === "GET" && sub[0] === "marketing" && sub.length === 1) {
+    const dias = diasDe(url.searchParams.get("dias"), DIAS_MARKETING, 30);
+    if (dias === null) return json({ error: "dias_invalido" }, 400);
+    return json(await leerMarketing(env.DB, dias));
+  }
+
+  // GET /api/admin/export/leads.csv | eventos.csv ?dias=7|30|90|365
+  if (request.method === "GET" && sub[0] === "export" && sub.length === 2 && (sub[1] === "leads.csv" || sub[1] === "eventos.csv")) {
+    const dias = diasDe(url.searchParams.get("dias"), DIAS_EXPORTACION, 90);
+    if (dias === null) return json({ error: "dias_invalido" }, 400);
+    const csv = sub[1] === "leads.csv" ? await exportarLeadsCsv(env.DB, dias) : await exportarEventosCsv(env.DB, dias);
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${sub[1]}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   if (request.method === "GET" && sub[0] === "closer-alerts") {
     return json({ alerts: await db.getCloserAlerts() });
   }
@@ -603,6 +715,32 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     });
     await db.logEvent("stage_change", sub[1], { stage });
     return json({ ok: true });
+  }
+
+  // PATCH /api/admin/leads/:id/etapa  body: { etapa, montoCop?, fechaEntrega?, motivo?, motivoTexto? }
+  if (request.method === "PATCH" && sub[0] === "leads" && sub[1] && sub[2] === "etapa" && sub.length === 3) {
+    const cuerpo = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const r = await cambiarEtapa(env.DB, sub[1], cuerpo && typeof cuerpo === "object" ? cuerpo : {});
+    if (!r.ok) return json({ error: r.error }, r.status);
+    if (r.etapa === "calificado" || r.etapa === "ganado") {
+      ctx.waitUntil(enviarConversionDeLead(env, env.DB, sub[1], r.etapa));
+    }
+    return json({ ok: true, etapa: r.etapa });
+  }
+
+  // POST /api/admin/leads/:id/contactado
+  if (request.method === "POST" && sub[0] === "leads" && sub[1] && sub[2] === "contactado" && sub.length === 3) {
+    const r = await marcarContactado(env.DB, sub[1]);
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ ok: true });
+  }
+
+  // POST /api/admin/leads/:id/seguimiento  body: { fecha: "YYYY-MM-DD" }
+  if (request.method === "POST" && sub[0] === "leads" && sub[1] && sub[2] === "seguimiento" && sub.length === 3) {
+    const { fecha } = (await request.json().catch(() => ({}))) as { fecha?: unknown };
+    const r = await agendarSeguimiento(env.DB, sub[1], fecha);
+    if (!r.ok) return json({ error: r.error }, r.status);
+    return json({ ok: true, proximoSeguimiento: r.proximoSeguimiento });
   }
 
   // POST /api/admin/leads/:id/reply   body: { body }
@@ -920,7 +1058,7 @@ async function handleAdmin(request: Request, env: Env, url: URL): Promise<Respon
     const whatsapp = new WhatsAppClient(env);
     await whatsapp.sendMessage(lead.phone, quoteText);
     await db.appendMessage(lead.id, "out", quoteText);
-    await db.updateLead(sub[1], { stage: "cotizado", qualification: "calificado" });
+    if (!cerradoEnPanel(lead.stage)) await db.updateLead(sub[1], { stage: "cotizado", qualification: "calificado" });
     await db.logEvent("cotizacion_sent", lead.id, { preview: quoteText.substring(0, 100) });
 
     return json({ ok: true, preview: quoteText.substring(0, 200) });
@@ -1007,7 +1145,7 @@ async function handleCloserEvent(request: Request, env: Env): Promise<Response> 
     paused: body.paused ?? false,
   });
 
-  if (body.tipo === "cierre" && lead.stage !== "cotizado") {
+  if (body.tipo === "cierre" && lead.stage !== "cotizado" && !cerradoEnPanel(lead.stage)) {
     await db.updateLead(lead.id, { stage: "cotizado", qualification: "calificado" });
   }
 
@@ -1050,10 +1188,11 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
+// Las cabeceras CORS por origen las pone el despachador (cabecerasCors); aquí nunca "*".
 function jsonCors(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
