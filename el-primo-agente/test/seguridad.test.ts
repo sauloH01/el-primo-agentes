@@ -81,7 +81,10 @@ describe("CORS de /landing-lead", () => {
   });
 
   it("acepta las vistas previas de Vercel del proyecto y rechaza imitaciones", () => {
-    expect(origenPermitido("https://carpinteriaelprimo-abc123-equipo.vercel.app")).toBe(true);
+    expect(origenPermitido("https://carpinteriaelprimo-kwb24g3il-saulo-hernandez-s-projects.vercel.app")).toBe(true);
+    expect(origenPermitido("https://carpinteriaelprimo-git-nivel-maximo-saulo-hernandez-s-projects.vercel.app")).toBe(true);
+    expect(origenPermitido("https://carpinteriaelprimo-evil.vercel.app")).toBe(false);
+    expect(origenPermitido("https://carpinteriaelprimo-abc123-otro-equipo.vercel.app")).toBe(false);
     expect(origenPermitido("https://carpinteriaelprimo.vercel.app.evil.com")).toBe(false);
     expect(origenPermitido(null)).toBe(false);
   });
