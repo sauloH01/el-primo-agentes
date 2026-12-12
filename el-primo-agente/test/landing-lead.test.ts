@@ -167,6 +167,41 @@ describe("POST /landing-lead — tamaño y recorte", () => {
   });
 });
 
+describe("POST /landing-lead — tipos y teléfono", () => {
+  function postCrudo(cuerpo: unknown): Promise<Response> {
+    return exports.default.fetch("https://agente.prueba/landing-lead", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": `10.11.0.${++ipSecuencia}` },
+      body: JSON.stringify(cuerpo),
+    });
+  }
+
+  it("un teléfono de más de 20 caracteres responde 400 telefono_invalido", async () => {
+    const res = await postLanding({ ...payloadBase("3001140001"), telefono: "3".repeat(4000) });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "telefono_invalido" });
+  });
+
+  it("un teléfono con formato (+57 300 114-0002) sigue siendo válido", async () => {
+    const res = await postLanding({ ...payloadBase("x"), telefono: "+57 (300) 114-0002" });
+    expect(res.status).toBe(200);
+  });
+
+  it("teléfono numérico y campos que no son texto responden 200 sin romper", async () => {
+    const res = await postCrudo({
+      ...payloadBase("x"),
+      telefono: 3001140003,
+      nombre: { a: 1 },
+      zona: ["Melgar"],
+      mensaje: null,
+      website: false,
+    });
+    expect(res.status).toBe(200);
+    const lead = await leadPorTelefono("+573001140003");
+    expect(lead.source).toBe("landing");
+  });
+});
+
 describe("POST /landing-lead — presupuesto", () => {
   // Las 4 opciones actuales del formulario (landing/src/lib/serebro.ts).
   const casos: Array<[string, string, number]> = [

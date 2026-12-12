@@ -174,6 +174,7 @@ async function checkRateLimit(env: Env, ip: string, phone: string): Promise<bool
 }
 
 const MAX_CUERPO_LANDING = 8 * 1024;
+const MAX_TELEFONO = 20;
 const LIMITES_LANDING: Record<string, number> = {
   nombre: 120,
   zona: 120,
@@ -193,20 +194,29 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
   const crudo = await request.arrayBuffer();
   if (crudo.byteLength > MAX_CUERPO_LANDING) return jsonCors({ error: "payload_too_large" }, 413);
 
-  let body: Record<string, string>;
+  let parsed: unknown;
   try {
-    body = JSON.parse(new TextDecoder().decode(crudo)) as Record<string, string>;
+    parsed = JSON.parse(new TextDecoder().decode(crudo));
   } catch {
     return jsonCors({ error: "invalid_json" }, 400);
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return jsonCors({ error: "invalid_json" }, 400);
+  }
+
+  // Todo campo pasa a string: un número se convierte, cualquier otra cosa
+  // (objeto, lista, null, booleano) queda en "". Así ningún .trim() lanza.
+  const body: Record<string, string> = {};
+  for (const [campo, valor] of Object.entries(parsed as Record<string, unknown>)) {
+    body[campo] =
+      typeof valor === "string" ? valor
+      : typeof valor === "number" && Number.isFinite(valor) ? String(valor)
+      : "";
   }
 
   // Recorta los textos libres antes de guardarlos en notas y events.
   for (const [campo, max] of Object.entries(LIMITES_LANDING)) {
-    const valor = body[campo];
-    if (typeof valor === "string") body[campo] = valor.trim().slice(0, max);
+    if (campo in body) body[campo] = body[campo].trim().slice(0, max);
   }
 
   // Honeypot (campo website oculto en el formulario)
@@ -215,6 +225,11 @@ async function handleLandingLead(request: Request, env: Env): Promise<Response> 
   // Sin teléfono no hay match posible con el flujo de WhatsApp
   const rawPhone = (body.telefono ?? "").trim();
   if (!rawPhone) return jsonCors({ ok: true }, 200);
+  // Un teléfono real tiene a lo sumo ~15 dígitos; más de 20 rompería la llave
+  // del límite en KV (máximo 512 bytes) y respondería 500.
+  if (rawPhone.replace(/[\s\-()+]/g, "").length > MAX_TELEFONO) {
+    return jsonCors({ error: "telefono_invalido" }, 400);
+  }
 
   const phone = normalizePhone(rawPhone);
 
