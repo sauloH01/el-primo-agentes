@@ -8,8 +8,13 @@ export const ORIGENES_PERMITIDOS: readonly string[] = [
   "http://127.0.0.1:3000",
 ];
 
-/** Vistas previas de Vercel del proyecto carpinteriaelprimo. */
-export const PREVIEW_VERCEL = /^https:\/\/carpinteriaelprimo-[a-z0-9-]+\.vercel\.app$/;
+/**
+ * Vistas previas de Vercel del proyecto carpinteriaelprimo, solo del equipo de
+ * Saulo: sin el sufijo del equipo, cualquier cuenta podría crear un proyecto
+ * llamado «carpinteriaelprimo-…» y pasar el CORS.
+ */
+export const PREVIEW_VERCEL =
+  /^https:\/\/carpinteriaelprimo-[a-z0-9-]+-saulo-hernandez-s-projects\.vercel\.app$/;
 
 export function origenPermitido(origen: string | null): boolean {
   if (!origen) return false;
