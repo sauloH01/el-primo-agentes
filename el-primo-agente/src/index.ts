@@ -173,14 +173,40 @@ async function checkRateLimit(env: Env, ip: string, phone: string): Promise<bool
   return true;
 }
 
+const MAX_CUERPO_LANDING = 8 * 1024;
+const LIMITES_LANDING: Record<string, number> = {
+  nombre: 120,
+  zona: 120,
+  tipo: 120,
+  condominio: 120,
+  quienRecibe: 120,
+  fechaObjetivo: 120,
+  mensaje: 1000,
+};
+
 async function handleLandingLead(request: Request, env: Env): Promise<Response> {
   const ip = request.headers.get("CF-Connecting-IP") ?? request.headers.get("X-Real-IP") ?? "unknown";
 
+  // Tope de tamaño: el formulario real pesa ~1 KB; más de 8 KB no es un cliente.
+  const declarado = Number(request.headers.get("Content-Length") ?? 0);
+  if (declarado > MAX_CUERPO_LANDING) return jsonCors({ error: "payload_too_large" }, 413);
+  const crudo = await request.arrayBuffer();
+  if (crudo.byteLength > MAX_CUERPO_LANDING) return jsonCors({ error: "payload_too_large" }, 413);
+
   let body: Record<string, string>;
   try {
-    body = (await request.json()) as Record<string, string>;
+    body = JSON.parse(new TextDecoder().decode(crudo)) as Record<string, string>;
   } catch {
     return jsonCors({ error: "invalid_json" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonCors({ error: "invalid_json" }, 400);
+  }
+
+  // Recorta los textos libres antes de guardarlos en notas y events.
+  for (const [campo, max] of Object.entries(LIMITES_LANDING)) {
+    const valor = body[campo];
+    if (typeof valor === "string") body[campo] = valor.trim().slice(0, max);
   }
 
   // Honeypot (campo website oculto en el formulario)

@@ -125,6 +125,48 @@ describe("POST /landing-lead — atribución", () => {
   });
 });
 
+describe("POST /landing-lead — tamaño y recorte", () => {
+  const ORIGEN = "https://www.carpinteriaelprimo.com";
+
+  it("un cuerpo de más de 8 KB responde 413 con CORS y no crea el lead", async () => {
+    const res = await exports.default.fetch("https://agente.prueba/landing-lead", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": `10.11.0.${++ipSecuencia}`, Origin: ORIGEN },
+      body: JSON.stringify({ ...payloadBase("3001130001"), mensaje: "x".repeat(9000) }),
+    });
+    expect(res.status).toBe(413);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGEN);
+    const fila = await env.DB.prepare("SELECT id FROM leads WHERE phone = ?").bind("+573001130001").first();
+    expect(fila).toBeNull();
+  });
+
+  it("recorta nombre y textos cortos a 120 y el mensaje a 1000 antes de guardar", async () => {
+    const res = await postLanding({
+      ...payloadBase("3001130002"),
+      nombre: "N".repeat(300),
+      zona: "Z".repeat(300),
+      quienRecibe: "Q".repeat(300),
+      fechaObjetivo: "F".repeat(300),
+      condominio: "C".repeat(300),
+      mensaje: "M".repeat(3000),
+    });
+    expect(res.status).toBe(200);
+    const lead = await leadPorTelefono("+573001130002");
+    expect(lead.name).toHaveLength(120);
+    expect(lead.city).toHaveLength(120);
+    const notas = lead.notas ?? "";
+    expect(notas).toContain(`Mensaje: ${"M".repeat(1000)}`);
+    expect(notas).not.toContain("M".repeat(1001));
+    expect(notas).toContain(`Quién recibe: ${"Q".repeat(120)} ·`);
+    expect(notas).toContain(`Condominio: ${"C".repeat(120)} ·`);
+    const evento = await env.DB.prepare("SELECT payload_json FROM events WHERE lead_id = ? AND type = 'landing_form'")
+      .bind(lead.id).first<{ payload_json: string }>();
+    const payload = JSON.parse(evento?.payload_json ?? "{}") as Record<string, string>;
+    expect(payload.nombre).toHaveLength(120);
+    expect(payload.fechaObjetivo).toHaveLength(120);
+  });
+});
+
 describe("POST /landing-lead — presupuesto", () => {
   // Las 4 opciones actuales del formulario (landing/src/lib/serebro.ts).
   const casos: Array<[string, string, number]> = [
